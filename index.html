@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Deep Learning Quiz (One-file Multiplayer)</title>
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+<style>
+  :root{
+    --bg:#0f172a; --card:#0b1220; --ink:#e5e7eb; --muted:#b9c2d0;
+    --acc:#60a5fa; --ok:#22c55e; --bad:#ef4444; --line:#1f2b40;
+    --rad:16px; --pad:18px; --maxW:1000px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 600px at 80% -20%, #1b2a44 0%, #0f172a 50%), var(--bg);
+       color:var(--ink); font-family:Inter,system-ui,Segoe UI,Roboto,Arial; min-height:100vh; display:flex; justify-content:center; align-items:start; padding:24px;}
+  .shell{width:100%; max-width:var(--maxW);}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:var(--rad); padding:var(--pad); box-shadow:0 10px 40px rgba(0,0,0,.35)}
+  .row{display:flex; gap:10px; align-items:center}
+  .btn{padding:10px 14px; border-radius:12px; border:1px solid #29405e; background:#163253; color:#e5e7eb; cursor:pointer}
+  .btn:hover{filter:brightness(1.1)}
+  .muted{color:var(--muted)}
+  .input{padding:10px 12px; border-radius:10px; border:1px solid #253752; background:#0f213a; color:#e5e7eb; width:100%}
+  .pill{display:inline-block; padding:6px 10px; border-radius:999px; border:1px solid #2a3d59; background:#11243f; color:#cfe0ff; font-size:.9rem}
+  .progress{height:10px; background:#0f213a; border:1px solid #253752; border-radius:999px; overflow:hidden}
+  .bar{height:100%; width:0%; background:linear-gradient(90deg,#22c55e,#60a5fa)}
+  .grid{display:grid; gap:16px}
+  .table{width:100%; border-collapse:collapse; margin-top:6px}
+  .table th,.table td{border-bottom:1px solid #1d2b45; padding:10px 8px; text-align:left; font-variant-numeric:tabular-nums}
+  /* host layout */
+  #hostPanel .grid{grid-template-columns: 340px 1fr}
+  .qr{width:240px; height:240px; border-radius:12px; background:#0f213a; border:1px dashed #2b3e5c; display:flex; align-items:center; justify-content:center}
+  .chip{border:1px solid #31435d; background:#0e213b; color:#c3d5f5; padding:8px 10px; border-radius:12px}
+  .leader{display:grid; grid-template-columns: 1fr auto; gap:8px; margin-top:10px}
+  /* player */
+  .choices{display:grid; gap:10px; margin-top:10px}
+  .choice{padding:12px; background:#0f213a; border:1px solid #2a3e5a; border-radius:12px; text-align:left; cursor:pointer}
+  .choice:disabled{opacity:.6; cursor:not-allowed}
+  .avatar{width:42px; height:42px; border-radius:12px; border:1px solid #2a3e5a; background:#0e213b; display:flex; justify-content:center; align-items:center; cursor:pointer}
+  .avatar.sel{outline:2px solid #60a5fa}
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <!-- HOST PANEL -->
+  <div id="hostPanel" class="card" style="display:none">
+    <div class="row" style="justify-content:space-between; margin-bottom:12px">
+      <div><b>Deep Learning Quiz — Host</b> <span class="pill" id="room-pill">Room: —</span></div>
+      <div class="row">
+        <button class="btn" id="createRoomBtn">Create Room</button>
+        <button class="btn" id="startGameBtn" disabled>Start</button>
+        <button class="btn" id="nextBtn" disabled>Next ⮕</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div>
+        <div class="qr" id="qr">QR</div>
+        <div style="height:8px"></div>
+        <div class="muted">Share this join link:</div>
+        <input class="input" id="joinLink" readonly/>
+        <div style="height:8px"></div>
+        <div class="muted">Players (max 5):</div>
+        <div id="playerList" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+        <div style="height:8px"></div>
+        <span class="pill">Status: <span id="status-pill">idle</span></span>
+        <span class="pill">Q <span id="qno">0</span>/5</span>
+      </div>
+
+      <div>
+        <div id="qText" style="font-size:1.1rem; line-height:1.6; margin:6px 0 8px">Create a room to begin.</div>
+        <div class="progress"><div class="bar" id="timeBarHost"></div></div>
+        <table class="table"><thead>
+          <tr><th>Player</th><th>Answer</th><th>Time (s)</th><th>Gain</th><th>Total</th></tr>
+        </thead><tbody id="scoreBody"></tbody></table>
+
+        <div id="finalBoard" style="display:none">
+          <h3>Final Leaderboard</h3>
+          <div id="leaderboard" class="leader"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PLAYER PANEL -->
+  <div id="playerPanel" class="card" style="display:none; max-width:560px">
+    <div class="row" style="justify-content:space-between; margin-bottom:8px">
+      <b>Deep Learning Quiz — Player</b>
+      <span class="pill" id="scorePill">Score: 0</span>
+    </div>
+
+    <div id="stage-join">
+      <div class="muted">Room code (auto from QR link):</div>
+      <input class="input" id="roomCode" placeholder="ABCD"/>
+      <div style="height:10px"></div>
+      <div class="muted">Your name:</div>
+      <input class="input" id="playerName" placeholder="Your name"/>
+      <div style="height:10px"></div>
+      <div class="muted">Pick an avatar:</div>
+      <div id="avatars" style="display:grid; grid-template-columns:repeat(5,1fr); gap:8px"></div>
+      <div class="row" style="justify-content:space-between; margin-top:10px">
+        <span class="pill" id="info">Ready</span>
+        <button class="btn" id="joinBtn">Join Room</button>
+      </div>
+    </div>
+
+    <div id="stage-play" style="display:none">
+      <div class="row" style="justify-content:space-between;">
+        <span class="pill" id="statusPill">Waiting…</span>
+        <span class="pill" id="timeLeftPill">—</span>
+      </div>
+      <div class="progress"><div class="bar" id="timeBarPlayer"></div></div>
+      <div style="height:10px"></div>
+      <div id="question" class="muted">Waiting for host…</div>
+      <div class="choices" id="choices"></div>
+    </div>
+  </div>
+
+</div>
+
+<!-- libs -->
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js" integrity="sha512-+QjK1V5f0zN6mV0WVdAKvUvWkV8n9Yw5nQd7xkH6u3b1P7B9H0tCXu7GmY+7E61Jv1oXcJb7m6T5q3qA7k8YyA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+
+<script>
+  // ====== CONFIG (fill this) ======
+  const firebaseConfig = {
+  apiKey: "AIzaSyAtzJg3yl2axpLLS31N8n3arkOQycpUAQw",
+  authDomain: "game-34dd5.firebaseapp.com",
+  databaseURL: "https://game-34dd5-default-rtdb.firebaseio.com",
+  projectId: "game-34dd5",
+  storageBucket: "game-34dd5.firebasestorage.app",
+  messagingSenderId: "322517899353",
+  appId: "1:322517899353:web:e2ea30437ab5e414c17948",
+  measurementId: "G-SBV01CJ0DY"
+};
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.database();
+
+  // ====== GAME DATA ======
+  const TIME_LIMIT_MS = 20000;
+  const BASE = 500, BONUS = 500; // scoring
+  const MAX_PLAYERS = 5;
+
+  const questions = [
+    {text:"Which of the following best explains “deep learning” in an educational context?",choices:["Memorizing facts quickly","Understanding concepts & transferring them","Taking longer tests","Repeating information many times"],answer:1},
+    {text:"What is one reason games can support deep learning?",choices:["They force aggressive competition","They engage learners emotionally and cognitively","They remove feedback","They replace collaboration"],answer:1},
+    {text:"Which game element most strongly promotes deep learning?",choices:["Random luck","Meaningful choices and reflection","Short rewards only","Time pressure alone"],answer:1},
+    {text:"When learners “fail” inside a game, what usually happens pedagogically?",choices:["Punished permanently","They stop engaging","They learn through iteration and feedback","The game ends immediately"],answer:2},
+    {text:"What makes a learning game more than just entertainment?",choices:["Beautiful graphics","Competitive scoring","Alignment with learning objectives","Fast-paced animations"],answer:2}
+  ];
+
+  // ====== MODE DETECTION ======
+  const params = new URL(location.href).searchParams;
+  const isHost = params.get("host")==="1";
+  document.getElementById("hostPanel").style.display = isHost ? "" : "none";
+  document.getElementById("playerPanel").style.display = isHost ? "none" : "";
+
+  // ====== COMMON HELPERS ======
+  const $ = s => document.querySelector(s);
+  const escapeHtml = s => (s||"").replace(/[&<>"']/g, m=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+  const avatarSvg = (id,size=24)=>[
+    `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="11" fill="#FFE082"/><circle cx="8.5" cy="10" r="1.5" fill="#3B3B3B"/><circle cx="15.5" cy="10" r="1.5" fill="#3B3B3B"/><path d="M7 15c2 2 8 2 10 0" stroke="#3B3B3B" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+    `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none"><rect x="2" y="2" width="20" height="20" rx="6" fill="#A5F3FC"/><circle cx="8.5" cy="10" r="1.4" fill="#083344"/><circle cx="15.5" cy="10" r="1.4" fill="#083344"/><path d="M7.5 15c2.5 1.2 6.5 1.2 9 0" stroke="#083344" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+    `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none"><rect x="2" y="2" width="20" height="20" rx="10" fill="#C7D2FE"/><circle cx="8.5" cy="10" r="1.4" fill="#1E1B4B"/><circle cx="15.5" cy="10" r="1.4" fill="#1E1B4B"/><path d="M7.5 16c2.5-1.2 6.5-1.2 9 0" stroke="#1E1B4B" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+    `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="11" fill="#FDE68A"/><circle cx="8.5" cy="10" r="1.4" fill="#3B3B3B"/><circle cx="15.5" cy="10" r="1.4" fill="#3B3B3B"/><path d="M8 16c1.8-.8 6.2-.8 8 0" stroke="#3B3B3B" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+    `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none"><rect x="2" y="2" width="20" height="20" rx="6" fill="#FECACA"/><circle cx="8.5" cy="10" r="1.4" fill="#7F1D1D"/><circle cx="15.5" cy="10" r="1.4" fill="#7F1D1D"/><path d="M7.5 15c2 2.5 7 2.5 9 0" stroke="#7F1D1D" stroke-width="1.6" stroke-linecap="round"/></svg>`
+  ][(id||0)%5];
+
+  // ====== HOST LOGIC ======
+  if (isHost){
+    const roomPill = $("#room-pill"), joinLink = $("#joinLink"), qrBox = $("#qr");
+    const timeBarHost = $("#timeBarHost"), qText = $("#qText"), scoreBody = $("#scoreBody");
+    const makeRoomCode = (len=4)=>{ const A="ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; let s=""; for(let i=0;i<len;i++) s+=A[Math.floor(Math.random()*A.length)]; return s; };
+    const roomRef = code => db.ref("rooms/"+code);
+    let roomId=null, currentIndex=-1, unsubPlayers=null, unsubAnswers=null;
+
+    function renderQR(url){
+      qrBox.innerHTML = ""; const canvas = document.createElement("canvas"); qrBox.appendChild(canvas);
+      new QRious({ element: canvas, value: url, size: 240 });
+    }
+    function setStatus(s){ $("#status-pill").textContent = s; }
+
+    $("#createRoomBtn").onclick = async ()=>{
+      roomId = makeRoomCode();
+      await roomRef(roomId).set({ status:"lobby", createdAt: firebase.database.ServerValue.TIMESTAMP, index:-1, timeLimitMs: TIME_LIMIT_MS, players:{} });
+      roomPill.textContent = "Room: "+roomId;
+      const base = location.href.split("?")[0];
+      const joinUrl = `${base}?room=${roomId}`; // player link
+      joinLink.value = joinUrl;
+      renderQR(joinUrl);
+      setStatus("lobby");
+      $("#startGameBtn").disabled = false;
+      subscribePlayers();
+      qText.textContent = "Waiting for players… Share the QR. When ready, press Start.";
+      $("#qno").textContent = 0;
+    };
+
+    function subscribePlayers(){
+      if (unsubPlayers) roomRef(roomId).child("players").off("value", unsubPlayers);
+      unsubPlayers = roomRef(roomId).child("players").on("value", snap=>{
+        const box = $("#playerList"); box.innerHTML="";
+        const players = snap.val()||{};
+        const ids = Object.keys(players);
+        ids.slice(0, MAX_PLAYERS).forEach(pid=>{
+          const p = players[pid];
+          const d=document.createElement("div"); d.className="chip";
+          d.innerHTML = `${avatarSvg(p.avatar,20)} <b>${escapeHtml(p.name||"Player")}</b> — <span class="muted">${p.score||0} pts</span>`;
+          box.appendChild(d);
+        });
+      });
+    }
+
+    $("#startGameBtn").onclick = async ()=>{
+      if (!roomId) return;
+      currentIndex = 0;
+      await roomRef(roomId).update({ status:"playing", index: currentIndex, questionStartAt: firebase.database.ServerValue.TIMESTAMP });
+      $("#qno").textContent = currentIndex+1;
+      qText.textContent = questions[currentIndex].text;
+      scoreBody.innerHTML = "";
+      setStatus("playing"); $("#nextBtn").disabled = false;
+      watchAnswers(); runTimerBarHost();
+      $("#finalBoard").style.display = "none";
+    };
+
+    async function settleScoresFor(index){
+      const roomSnap = await roomRef(roomId).get(); const room = roomSnap.val()||{};
+      const players = room.players||{};
+      const answersSnap = await roomRef(roomId).child(`answers/${index}`).get();
+      const ans = answersSnap.val()||{};
+      const startAt = room.questionStartAt||Date.now();
+      const TL = room.timeLimitMs||TIME_LIMIT_MS;
+      const totals = {}; Object.entries(players).forEach(([pid,p])=> totals[pid]=p.score||0);
+      const updates = {};
+      Object.entries(ans).forEach(([pid,a])=>{
+        const correct = a.choice===questions[index].answer;
+        const dt = Math.max(0, (a.timestamp||0) - startAt);
+        const frac = Math.min(1, dt / TL);
+        const gain = correct ? Math.round(BASE + BONUS*(1-frac)) : 0;
+        const newTotal = (totals[pid]||0) + gain;
+        updates[`players/${pid}/score`] = newTotal;
+        updates[`answers/${index}/${pid}/gain`] = gain;
+      });
+      if (Object.keys(updates).length>0){
+        await roomRef(roomId).update(updates);
+      }
+    }
+
+    $("#nextBtn").onclick = async ()=>{
+      if (!roomId) return;
+      if (currentIndex >= 0) await settleScoresFor(currentIndex);
+
+      currentIndex++;
+      if (currentIndex >= questions.length){
+        await roomRef(roomId).update({ status:"finished" });
+        setStatus("finished"); qText.textContent="Game finished! 🎉"; $("#qno").textContent = questions.length;
+        timeBarHost.style.width="0%";
+        await renderFinalLeaderboard();
+        return;
+      }
+      await roomRef(roomId).update({ index: currentIndex, questionStartAt: firebase.database.ServerValue.TIMESTAMP });
+      $("#qno").textContent = currentIndex+1;
+      qText.textContent = questions[currentIndex].text;
+      scoreBody.innerHTML = "";
+      setStatus("playing"); watchAnswers(); runTimerBarHost();
+    };
+
+    async function renderFinalLeaderboard(){
+      const room = (await roomRef(roomId).get()).val()||{};
+      const players = room.players||{};
+      const items = Object.entries(players).map(([pid,p])=>({name:p.name||"Player", avatar:p.avatar||0, score:p.score||0}))
+        .sort((a,b)=> b.score-a.score);
+      const box = $("#leaderboard"); box.innerHTML="";
+      items.forEach((it, i)=>{
+        const left = document.createElement("div");
+        left.innerHTML = `${avatarSvg(it.avatar,20)} <b>${escapeHtml(it.name)}</b>`;
+        const right = document.createElement("div");
+        right.textContent = `${it.score} pts`;
+        box.appendChild(left); box.appendChild(right);
+      });
+      $("#finalBoard").style.display = "";
+    }
+
+    function watchAnswers(){
+      if (unsubAnswers) roomRef(roomId).child(`answers/${currentIndex}`).off("value", unsubAnswers);
+      unsubAnswers = roomRef(roomId).child(`answers/${currentIndex}`).on("value", async snap=>{
+        const ans = snap.val()||{};
+        const room = (await roomRef(roomId).get()).val(); const players = room.players||{};
+        const startAt = room.questionStartAt||Date.now();
+        scoreBody.innerHTML = "";
+        const TL = room.timeLimitMs||TIME_LIMIT_MS;
+        Object.entries(ans).sort((a,b)=>(a[1].timestamp||0)-(b[1].timestamp||0)).forEach(([pid,a])=>{
+          const p = players[pid]||{};
+          const correct = a.choice===questions[currentIndex].answer;
+          const dt = Math.max(0, (a.timestamp||0) - startAt);
+          const frac = Math.min(1, dt / TL);
+          const gain = correct ? Math.round(BASE + BONUS*(1-frac)) : 0;
+          const tr=document.createElement("tr");
+          tr.innerHTML = `<td>${avatarSvg(p.avatar,20)} <b>${escapeHtml(p.name||"")}</b></td>
+                          <td class="${correct?'ok':'bad'}">${correct?'✔':'✖'} ${escapeHtml(questions[currentIndex].choices[a.choice]||"-")}</td>
+                          <td>${(dt/1000).toFixed(2)}</td>
+                          <td class="${gain>0?'ok':'bad'}">${gain>0?('+'+gain):gain}</td>
+                          <td>${(p.score||0)}</td>`;
+          scoreBody.appendChild(tr);
+        });
+      });
+    }
+
+    async function runTimerBarHost(){
+      const room=(await roomRef(roomId).get()).val()||{}; const start=room.questionStartAt||Date.now(); const TL=room.timeLimitMs||TIME_LIMIT_MS;
+      (function tick(){
+        const elapsed=Date.now()-start; const pct=Math.max(0, Math.min(100, (elapsed/TL)*100));
+        timeBarHost.style.width=(100-pct)+"%";
+        if (elapsed<TL && room.status==="playing") requestAnimationFrame(tick); else timeBarHost.style.width="0%";
+      })();
+    }
+  }
+
+  // ====== PLAYER LOGIC ======
+  if (!isHost){
+    const url = new URL(location.href);
+    const roomFromUrl = url.searchParams.get("room");
+    const roomCodeInput = $("#roomCode"), nameInput = $("#playerName"), avatarsEl = $("#avatars");
+    const stageJoin=$("#stage-join"), stagePlay=$("#stage-play");
+    const qEl=$("#question"), choicesEl=$("#choices"), timeBarPlayer=$("#timeBarPlayer");
+    const scorePill=$("#scorePill"), statusPill=$("#statusPill"), timeLeftPill=$("#timeLeftPill");
+    const avatars=[0,1,2,3,4]; let selectedAvatar=0;
+
+    function renderAvatars(){
+      avatarsEl.innerHTML=""; avatars.forEach(id=>{
+        const d=document.createElement("div"); d.className="avatar"+(id===selectedAvatar?" sel":""); d.innerHTML=avatarSvg(id,32);
+        d.onclick=()=>{ selectedAvatar=id; renderAvatars(); }; avatarsEl.appendChild(d);
+      });
+    } renderAvatars();
+
+    if (roomFromUrl) roomCodeInput.value = roomFromUrl;
+    let roomId=null, pid=null, myScore=0, currentIndex=-1, unsubRoom=null;
+
+    $("#joinBtn").onclick = async ()=>{
+      roomId = (roomCodeInput.value||"").trim().toUpperCase();
+      const name = (nameInput.value||"").trim() || "Player";
+      if (!roomId) { $("#info").textContent="Enter room code."; return; }
+      const roomExists = (await db.ref(`rooms/${roomId}`).get()).exists();
+      if (!roomExists){ $("#info").textContent="Room not found."; return; }
+      const count = (await db.ref(`rooms/${roomId}/players`).get()).numChildren();
+      if (count >= MAX_PLAYERS){ $("#info").textContent="Room is full."; return; }
+      pid = "p"+Math.random().toString(36).slice(2,9);
+      await db.ref(`rooms/${roomId}/players/${pid}`).set({ name, avatar:selectedAvatar, score:0, joinedAt: firebase.database.ServerValue.TIMESTAMP });
+      stageJoin.style.display="none"; stagePlay.style.display="";
+      statusPill.textContent="Joined. Waiting for host…";
+      listenRoom();
+    };
+
+    function listenRoom(){
+      if (unsubRoom) db.ref(`rooms/${roomId}`).off("value",unsubRoom);
+      unsubRoom = db.ref(`rooms/${roomId}`).on("value", snap=>{
+        const r = snap.val()||{}; const idx = r.index ?? -1; const TL = r.timeLimitMs||TIME_LIMIT_MS;
+        if (idx !== currentIndex){
+          currentIndex = idx;
+          if (currentIndex>=0 && currentIndex<questions.length){
+            showQ(currentIndex); runTimerBar(r.questionStartAt||Date.now(), TL); renderChoices(currentIndex, true);
+          } else if (r.status==="finished"){
+            qEl.textContent="Game finished! 🎉"; choicesEl.innerHTML=""; timeBarPlayer.style.width="0%";
+          }
+        }
+        db.ref(`rooms/${roomId}/players/${pid}/score`).get().then(ss=>{
+          myScore=ss.val()||0; scorePill.textContent="Score: "+myScore;
+        });
+        statusPill.textContent = r.status||"—";
+        timeLeftPill.textContent = (TL/1000)+"s";
+      });
+    }
+
+    function showQ(i){ qEl.textContent = questions[i].text; }
+    function renderChoices(i, enable){
+      const q=questions[i]; choicesEl.innerHTML="";
+      q.choices.forEach((label,choiceIdx)=>{
+        const b=document.createElement("button"); b.className="choice"; b.disabled=!enable; b.textContent=label;
+        b.onclick=()=> submit(choiceIdx); choicesEl.appendChild(b);
+      });
+    }
+    async function submit(choiceIdx){
+      if (!roomId || currentIndex<0) return;
+      await db.ref(`rooms/${roomId}/answers/${currentIndex}/${pid}`).set({ choice:choiceIdx, timestamp: firebase.database.ServerValue.TIMESTAMP });
+      [...document.querySelectorAll('.choice')].forEach(b=> b.disabled=true);
+    }
+    function runTimerBar(startAt, TL){
+      (function tick(){
+        const elapsed = Date.now()-startAt; const pct = Math.max(0, Math.min(100, (elapsed/TL)*100));
+        timeBarPlayer.style.width=(100-pct)+"%";
+        if (elapsed<TL) requestAnimationFrame(tick); else timeBarPlayer.style.width="0%";
+      })();
+    }
+  }
+</script>
+</body>
+</html>
